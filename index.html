@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo de Parkour 2D</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #1a1a1a;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        canvas {
+            background: linear-gradient(to bottom, #2c3e50, #000000);
+            display: block;
+            border-radius: 8px;
+        }
+        #ui {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+        #controls-info {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #aaa;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="ui">Fase: <span id="level-display">1</span></div>
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+</div>
+<div id="controls-info">
+    Controles: <strong>A / D</strong> ou <strong>Setas (Esquerda/Direita)</strong> para mover | <strong>Espaço / W / Seta Cima</strong> para pular
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const levelDisplay = document.getElementById('level-display');
+
+// Estado do Jogo
+let currentLevel = 0;
+
+// Teclas
+const keys = {
+    right: false,
+    left: false,
+    up: false
+};
+
+// Jogador
+const player = {
+    x: 50,
+    y: 300,
+    width: 25,
+    height: 35,
+    vx: 0,
+    vy: 0,
+    speed: 5,
+    jumpForce: 12,
+    gravity: 0.5,
+    grounded: false,
+    color: '#00ffcc'
+};
+
+// Definição das Fases (Progressivamente mais difíceis)
+const levels = [
+    // Fase 1: Introdução básica
+    {
+        spawn: { x: 50, y: 300 },
+        goal: { x: 720, y: 180, width: 30, height: 30 },
+        platforms: [
+            { x: 0, y: 400, width: 200, height: 50, color: '#4a5568' },
+            { x: 250, y: 340, width: 120, height: 20, color: '#4a5568' },
+            { x: 420, y: 280, width: 120, height: 20, color: '#4a5568' },
+            { x: 590, y: 220, width: 160, height: 20, color: '#4a5568' }
+        ],
+        hazards: []
+    },
+    // Fase 2: Plataformas menores e espinhos no chão
+    {
+        spawn: { x: 30, y: 350 },
+        goal: { x: 740, y: 100, width: 30, height: 30 },
+        platforms: [
+            { x: 0, y: 420, width: 100, height: 30, color: '#4a5568' },
+            { x: 160, y: 360, width: 80, height: 20, color: '#4a5568' },
+            { x: 290, y: 300, width: 80, height: 20, color: '#4a5568' },
+            { x: 420, y: 240, width: 80, height: 20, color: '#4a5568' },
+            { x: 550, y: 180, width: 80, height: 20, color: '#4a5568' },
+            { x: 700, y: 140, width: 100, height: 20, color: '#4a5568' }
+        ],
+        hazards: [
+            { x: 0, y: 440, width: 800, height: 10, color: '#e53e3e' } // Perigo inferior
+        ]
+    },
+    // Fase 3: Plataformas móveis e saltos precisos
+    {
+        spawn: { x: 40, y: 200 },
+        goal: { x: 730, y: 350, width: 30, height: 30 },
+        platforms: [
+            { x: 20, y: 250, width: 80, height: 20, color: '#4a5568' },
+            { x: 150, y: 200, width: 70, height: 20, color: '#4a5568', vx: 2, range: [140, 320] },
+            { x: 380, y: 260, width: 70, height: 20, color: '#4a5568', vy: 1.5, rangeY: [180, 320] },
+            { x: 520, y: 320, width: 60, height: 20, color: '#4a5568' },
+            { x: 650, y: 400, width: 130, height: 20, color: '#4a5568' }
+        ],
+        hazards: [
+            { x: 0, y: 440, width: 800, height: 10, color: '#e53e3e' },
+            { x: 250, y: 380, width: 120, height: 15, color: '#e53e3e' }
+        ]
+    },
+    // Fase 4: Desafio avançado com perigos verticais
+    {
+        spawn: { x: 30, y: 400 },
+        goal: { x: 50, y: 80, width: 30, height: 30 },
+        platforms: [
+            { x: 10, y: 430, width: 80, height: 20, color: '#4a5568' },
+            { x: 140, y: 370, width: 50, height: 20, color: '#4a5568' },
+            { x: 240, y: 310, width: 50, height: 20, color: '#4a5568', vy: 2, rangeY: [200, 340] },
+            { x: 360, y: 250, width: 50, height: 20, color: '#4a5568' },
+            { x: 480, y: 190, width: 50, height: 20, color: '#4a5568', vx: 3, range: [450, 700] },
+            { x: 280, y: 130, width: 60, height: 20, color: '#4a5568' },
+            { x: 30, y: 120, width: 90, height: 20, color: '#4a5568' }
+        ],
+        hazards: [
+            { x: 0, y: 445, width: 800, height: 10, color: '#e53e3e' },
+            { x: 420, y: 260, width: 20, height: 180, color: '#e53e3e' }
+        ]
+    }
+];
+
+// Event Listeners para Controles
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+        if (!keys.up && player.grounded) {
+            player.vy = -player.jumpForce;
+            player.grounded = false;
+        }
+        keys.up = true;
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.up = false;
+});
+
+// Carregar Fase
+function loadLevel(levelIndex) {
+    if (levelIndex >= levels.length) {
+        alert('Parabéns! Você completou todas as fases!');
+        currentLevel = 0;
+    }
+    
+    const lvl = levels[currentLevel];
+    player.x = lvl.spawn.x;
+    player.y = lvl.spawn.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = false;
+    
+    // Resetar posições originais das plataformas móveis
+    lvl.platforms.forEach(p => {
+        if (p.range) p.startX = p.x;
+        if (p.rangeY) p.startY = p.y;
+    });
+
+    levelDisplay.textContent = currentLevel + 1;
+}
+
+// Detecção de Colisão AABB
+function checkCollision(rect1, rect2) {
+    return rect1.x < rect2.x + rect2.width &&
+           rect1.x + rect1.width > rect2.x &&
+           rect1.y < rect2.y + rect2.height &&
+           rect1.y + rect1.height > rect2.y;
+}
+
+// Atualização da Lógica do Jogo
+function update() {
+    const lvl = levels[currentLevel];
+
+    // Movimento Horizontal do Jogador
+    if (keys.right) player.vx = player.speed;
+    else if (keys.left) player.vx = -player.speed;
+    else player.vx = 0;
+
+    // Aplicação da Gravidade
+    player.vy += player.gravity;
+
+    // Movimentação das Plataformas Móveis
+    lvl.platforms.forEach(p => {
+        if (p.vx) {
+            p.x += p.vx;
+            if (p.x < p.range[0] || p.x + p.width > p.range[1]) p.vx *= -1;
+        }
+        if (p.vy) {
+            p.y += p.vy;
+            if (p.y < p.rangeY[0] || p.y + p.height > p.rangeY[1]) p.vy *= -1;
+        }
+    });
+
+    // Atualização da Posição Horizontal e Colisão
+    player.x += player.vx;
+    lvl.platforms.forEach(p => {
+        if (checkCollision(player, p)) {
+            if (player.vx > 0) player.x = p.x - player.width;
+            else if (player.vx < 0) player.x = p.x + p.width;
+        }
+    });
+
+    // Atualização da Posição Vertical e Colisão
+    player.grounded = false;
+    player.y += player.vy;
+    lvl.platforms.forEach(p => {
+        if (checkCollision(player, p)) {
+            if (player.vy > 0) {
+                player.y = p.y - player.height;
+                player.vy = 0;
+                player.grounded = true;
+                // Mover jogador junto com a plataforma
+                if (p.vx) player.x += p.vx;
+            } else if (player.vy < 0) {
+                player.y = p.y + p.height;
+                player.vy = 0;
+            }
+        }
+    });
+
+    // Colisão com Perigos (Reinicia a Fase)
+    lvl.hazards.forEach(h => {
+        if (checkCollision(player, h)) {
+            loadLevel(currentLevel);
+        }
+    });
+
+    // Queda fora da tela (Reinicia a Fase)
+    if (player.y > canvas.height) {
+        loadLevel(currentLevel);
+    }
+
+    // Chegada ao Objetivo (Avança de Fase)
+    if (checkCollision(player, lvl.goal)) {
+        currentLevel++;
+        loadLevel(currentLevel);
+    }
+}
+
+// Renderização dos Elementos na Tela
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const lvl = levels[currentLevel];
+
+    // Desenhar Objetivo (Portal/Bandeira)
+    ctx.fillStyle = '#ff007f';
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = '#ff007f';
+    ctx.fillRect(lvl.goal.x, lvl.goal.y, lvl.goal.width, lvl.goal.height);
+    ctx.shadowBlur = 0;
+
+    // Desenhar Plataformas
+    lvl.platforms.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.width, p.height);
+    });
+
+    // Desenhar Perigos
+    lvl.hazards.forEach(h => {
+        ctx.fillStyle = h.color;
+        ctx.fillRect(h.x, h.y, h.width, h.height);
+    });
+
+    // Desenhar Jogador
+    ctx.fillStyle = player.color;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = player.color;
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+    ctx.shadowBlur = 0;
+}
+
+// Game Loop Principal
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+// Inicialização
+loadLevel(currentLevel);
+gameLoop();
+</script>
+
+</body>
+</html>
